@@ -48,7 +48,7 @@ slides are removed and the topics laid out again in their
 place, with the same ids, so the ledger stays as it is.
 
 Created: 2026-09-14
-Last updated: 2026-10-20
+Last updated: 2026-12-01
 """
 
 import sys
@@ -72,7 +72,8 @@ LEDGER_SEP = " | "
 
 PLACEHOLDER_PAGES = [(T.PAGE_NEWS_1, T.TOPIC_NEWS_1),
                      (T.PAGE_NEWS_2, T.TOPIC_NEWS_2)]
-ANCHORS = [T.PAGE_LAYOFFS, T.PAGE_ABOUT, T.PAGE_SEPARATOR]
+ANCHORS = [(T.PAGE_LAYOFFS, "Jobs and Layoffs"),
+           (T.PAGE_ABOUT, "About the Speaker")]
 SKIP_SLIDES = {T.PAGE_TOC, T.PAGE_SEPARATOR}
 
 
@@ -166,9 +167,9 @@ def free_placeholder(deck, slide_id, key):
 # --------------------------------------------------------------
 def anchor_index(deck):
     """Where new slides go: before layoffs, or a fallback."""
-    for slide_id in ANCHORS:
-        page = deck.slide(slide_id)
-        if page and page.index <= deck.separator():
+    for slide_id, title in ANCHORS:
+        page = G.titled_page(deck, slide_id, title)
+        if page:
             return page.index
     return deck.separator()
 

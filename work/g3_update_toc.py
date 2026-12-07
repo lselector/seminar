@@ -12,7 +12,8 @@ script's
 Benchmarks page, the YouTube promo, About the Speaker and
 Thank You. Your own benchmarks page (the Code | Model |
 Score tables) is one item, "LM Arena Leaderboard", whatever
-its boxes say.
+its boxes say, and so is the Intelligence Index page,
+"Artificial Analysis Intelligence Index".
 
 Each item is a short label on one line: a bold blue bulleted
 list with no links or details, in four boxes, two a side:
@@ -48,12 +49,19 @@ Usage:
     python3 g3_update_toc.py                  this week's Friday
     python3 g3_update_toc.py 2026-09-18
     python3 g3_update_toc.py --json toc.json  labels, epigraph
+    python3 g3_update_toc.py --redraw         new slide 1
+
+--redraw deletes slide 1, whatever it holds, and draws the
+script's empty contents slide in its place (title, epigraph
+placeholder), then rebuilds the contents as usual. Use it
+when the author asks for their own slide 1 to be replaced.
 
 Created: 2026-09-14
-Last updated: 2026-10-25
+Last updated: 2026-11-28
 """
 
 import re
+import sys
 
 from layout import deck_layout as L
 from gslides import deck as G
@@ -64,6 +72,7 @@ from gslides import bench as BK
 from gslides import ids as T
 from gslides.client import log
 from gslides.step import load_json, page_or_stop, start
+from g1_new_deck import toc_page
 
 LABEL = "table of contents"
 MAX_COLUMNS = 4
@@ -79,6 +88,10 @@ DANGLING = {"a", "an", "and", "as", "at", "by", "for", "from",
 # Your benchmarks page is listed as this one item; its
 # captions, Elo note, date and model sizes are not topics.
 BENCH_ITEM = "LM Arena Leaderboard"
+
+# The Intelligence Index page (found by its title, as in
+# g5) is this one item; its chart captions are not topics.
+AA_ITEM = "Artificial Analysis Intelligence Index"
 
 # Pages the archive decks keep out of the contents.
 NOT_IN_TOC = {T.PAGE_TOC, T.PAGE_BENCH, T.PAGE_YOUTUBE,
@@ -177,12 +190,17 @@ def in_title_row(shape, bottom):
 def headlines(deck):
     """First lines of the talk, in the current slide order."""
     lines = []
-    bench = BK.table_page(deck)
+    whole = {}
+    for page, item in ((BK.table_page(deck), BENCH_ITEM),
+                       (G.titled_page(deck, T.PAGE_AA, AA_ITEM),
+                        AA_ITEM)):
+        if page:
+            whole[page.id] = item
     for slide in deck.main():
         if slide.id in NOT_IN_TOC:
             continue
-        if bench and slide.id == bench.id:
-            lines.append(BENCH_ITEM)
+        if slide.id in whole:
+            lines.append(whole[slide.id])
             continue
         bottom = title_bottom(slide)
         for shape in slide.text_shapes():
@@ -336,9 +354,32 @@ def plan_for(extra):
 
 
 # --------------------------------------------------------------
+def redraw(step):
+    """Replace slide 1 with a fresh, empty contents slide."""
+    deck = G.read_deck(step.slides, step.deck_id)
+    first = deck.slides[0]
+    if first.id in (T.PAGE_SEPARATOR, T.PAGE_PARKED):
+        log(f"{LABEL}: slide 1 is {first.id}. Nothing done.")
+        return False
+    title = G.deck_title(G.seminar_date(step.args.date))
+    sid, reqs = toc_page(title)
+    head = S.new_slide(sid)
+    head[0]["createSlide"]["insertionIndex"] = 0
+    step.slides.presentations().batchUpdate(
+        presentationId=step.deck_id,
+        body={"requests": S.delete_object(first.id) + head
+              + reqs}).execute()
+    log(f"{LABEL}: slide 1 ({first.id}) replaced by {sid}")
+    return True
+
+
+# --------------------------------------------------------------
 def main():
     """Rebuild the contents of one deck."""
-    step = start("Update the table of contents")
+    argv = [a for a in sys.argv[1:] if a != "--redraw"]
+    step = start("Update the table of contents", argv)
+    if "--redraw" in sys.argv and not redraw(step):
+        return
     extra = load_json(step.args.json) if step.args.json else {}
     sent = W.run_plan(step.slides, step.deck_id,
                       plan_for(extra), LABEL,
