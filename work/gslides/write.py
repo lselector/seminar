@@ -33,7 +33,7 @@ Usage:
     run_plan(slides, deck_id, plan, "update TOC")
 
 Created: 2026-09-14
-Last updated: 2026-09-14
+Last updated: 2026-12-11 (date_box, dates with a year)
 """
 
 import re
@@ -48,10 +48,11 @@ from gslides.deck import MONTHS, read_deck
 REVISION_CLASH = "does not match the latest revision"
 
 # A date written the deck's way inside a box: "Sept 10",
-# "Data for Sept 02". Group 2 is the day.
+# "Data for Sept 02", "Dec 3, 2026". Group 2 is the day,
+# group 3 the year, if written.
 DATE_WORDS = re.compile(
     r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
-    r"[a-z]*\.? (\d{1,2})\b", re.IGNORECASE)
+    r"[a-z]*\.? (\d{1,2})\b(, \d{4}\b)?", re.IGNORECASE)
 
 # Where the target object id sits in each request type.
 TARGET_KEYS = {
@@ -267,8 +268,12 @@ def refresh_topic(deck, key, block, url=None):
     The box keeps its position and width. Its height follows
     the new text, growing only into free space below, so it
     never covers another shape; the font shrinks only when
-    there is no room left to grow.
+    there is no room left to grow. With no block, only the
+    picture is refreshed.
     """
+    picture = T.shape_id(key, T.PICTURE)
+    if not block:
+        return refresh_picture(deck, picture, url)
     box_id = T.shape_id(key, T.BOX)
     box = deck.shape(box_id)
     if not box:
@@ -279,8 +284,7 @@ def refresh_topic(deck, key, block, url=None):
     if reqs:
         reqs += fit_height(deck, box, block)
     if url:
-        reqs += refresh_picture(
-            deck, T.shape_id(key, T.PICTURE), url)
+        reqs += refresh_picture(deck, picture, url)
     return reqs
 
 
@@ -331,8 +335,9 @@ def date_label(day, padded=False):
 def date_edit(text, day):
     """(start, end, new) that sets the date in text, or None.
 
-    Only "Month day" changes; the words around it stay. A
-    zero-padded day (Sept 02) stays zero-padded.
+    Only "Month day" and a year written after it change;
+    the words around them stay. A zero-padded day (Sept 02)
+    stays zero-padded.
     """
     match = DATE_WORDS.search(text)
     if not match:
@@ -340,7 +345,25 @@ def date_edit(text, day):
     old_day = match.group(2)
     new = date_label(day, padded=len(old_day) == 2
                      and old_day.startswith("0"))
+    if match.group(3):
+        new += f", {day.year}"
     return (match.start(), match.end(), new)
+
+
+# --------------------------------------------------------------
+def date_box(page, whole=False):
+    """The first box on a page holding a date, or None.
+
+    whole asks for a box whose whole text is the date
+    ("Sept 10"); otherwise a date anywhere counts ("Data
+    for Sept 02").
+    """
+    for shape in page.text_shapes():
+        text = shape.text.strip()
+        if (DATE_WORDS.fullmatch(text) if whole
+                else DATE_WORDS.search(text)):
+            return shape
+    return None
 
 
 # --------------------------------------------------------------

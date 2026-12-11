@@ -31,9 +31,13 @@ request, even if you made the shapes:
 
 - Intelligence Index slide: step 5 replaces the chart
   picture and the date box (`Sept 10`).
-- Benchmarks slide: step 4 fills the two Code | Model |
-  Score tables and the date box (`Data for Sept 02`) with
-  the latest LM Arena data and its vote cutoff date.
+- Benchmarks slide: step 4 fills the Code | Model | Score
+  | bar | Cost | bar table (adding missing columns) and
+  the date box (`Data for Sept 02`) with the
+  latest Arena Agent Code data and its cutoff date, sets
+  a caption linking to an older board to this board's
+  name and link, and
+  deletes any second board table with its caption.
 - Jobs and Layoffs slide: step 7 updates the numbers and
   date in the TrueUp and layoffs.fyi boxes and replaces the
   two chart pictures.

@@ -19,9 +19,10 @@ folder named in config/gslides.json:
     12 s-parked     where rejected topics go
 
 * Pages 2, 3, 5, 7 and 8 are carried over. Page 2 has
-two Code | Model | Score tables, captions, legend, the Elo
-note and the model sizes; the Slides API cannot draw a table
-that compact (it cannot set cell padding). Page 3 has the
+one Code | Model | Score | bar | Cost | bar table, its
+caption, legend, the Elo note and the model sizes; the
+Slides API cannot draw a table that compact (it cannot set
+cell padding). Page 3 has the
 author's notes, a date box and the chart marked
 auto: aa-index-chart. Page 5 has the author's promo box and
 channel screenshots. Page 7 has the author's layoffs.fyi and
@@ -55,7 +56,7 @@ Usage:
   seminar ends; from then on, the Friday after.
 
 Created: 2026-09-14
-Last updated: 2026-09-27
+Last updated: 2026-12-11
 """
 
 import json

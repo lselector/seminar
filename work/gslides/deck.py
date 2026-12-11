@@ -35,7 +35,7 @@ Usage:
         print(shape.id, deck.editable(shape))
 
 Created: 2026-09-14
-Last updated: 2026-09-19
+Last updated: 2026-12-11 (table column widths)
 """
 
 import datetime as dt
@@ -99,6 +99,7 @@ class Shape:
     transform: dict = field(default_factory=dict)
     size_pt: float = 0.0
     cells: list = field(default_factory=list)
+    columns: list = field(default_factory=list)
     styles: list = field(default_factory=list)
     description: str = ""
 
@@ -405,6 +406,10 @@ def parse_element(element, slide_id):
         shape.cells = [
             [text_of(cell) for cell in row.get("tableCells", [])]
             for row in element["table"].get("tableRows", [])
+        ]
+        shape.columns = [
+            c.get("columnWidth", {}).get("magnitude", 0)
+            for c in element["table"].get("tableColumns", [])
         ]
     return [shape]
 

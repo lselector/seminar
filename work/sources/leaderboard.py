@@ -1,36 +1,36 @@
 #!/usr/bin/env python3
-"""Extract top 25 from Arena AI leaderboards.
+"""Extract the top 25 of the Arena Agent Code leaderboard.
 
 Usage (from work/):
   python -m sources.leaderboard
 
 Description:
-  Fetches the Arena AI leaderboard pages
+  Fetches https://arena.ai/leaderboard/agent/code
   in a visible Chrome window (Cloudflare
   blocks curl), extracts the top 25 models
-  with their scores, and saves results
-  into Excel files (.xlsx) and one JSON
-  file.
+  of its Coding Index with their scores
+  and median cost per task (P50, in USD),
+  and saves them into an Excel file (.xlsx)
+  and one JSON file.
 
   Each model name in the Excel output is
   a clickable hyperlink to its Arena page.
 
   The JSON file is the contract read by
-  g4_update_bench.py, which draws the
-  Benchmarks slide as two plain columns.
+  g4_update_bench.py, which fills the
+  Benchmarks slide's one table.
   This module owns vendor classification,
   so the renderer never repeats those rules.
 
 Output files:
-  leaderboard_text.xlsx
-  leaderboard_text_coding.xlsx
+  data/leaderboard_agent_code.xlsx
   data/leaderboard.json
 
 Requirements:
   pip install openpyxl
 
 Created: 2026-07-10
-Last updated: 2026-10-14
+Last updated: 2026-12-11 (cost per task)
 """
 
 import datetime as dt
@@ -53,17 +53,10 @@ DATA_DIR = os.path.join(
 
 BOARDS = [
     {
-        "url": "https://arena.ai/leaderboard/text",
-        "label": "English",
-        "xlsx": os.path.join(DATA_DIR, "leaderboard_text.xlsx"),
-    },
-    {
-        "url": (
-            "https://arena.ai/leaderboard/text/coding"
-        ),
-        "label": "Coding",
+        "url": "https://arena.ai/leaderboard/agent/code",
+        "label": "Arena Agent Code",
         "xlsx": os.path.join(DATA_DIR,
-                             "leaderboard_text_coding.xlsx"),
+                             "leaderboard_agent_code.xlsx"),
     },
 ]
 
@@ -106,48 +99,80 @@ def fetch_html(url):
     Cloudflare stops curl and headless Chrome with a
     JavaScript challenge; a real window passes it.
     """
-    html = E.page_html(url, "voteCutoffISOString",
-                       visible=True)
+    html = E.page_html(url, "indexBoard", visible=True)
     if not html:
         print(f"Error fetching {url}")
         sys.exit(1)
     return html
 
 # --------------------------------------------------------------
+def json_list(html, section, key):
+    """The JSON list under key, after section, in the page.
+
+    The page embeds its data as escaped JSON in a script.
+    """
+    for quote_mark in ('\\"', '"'):
+        start = html.find(f'{quote_mark}{section}{quote_mark}:')
+        if start == -1:
+            continue
+        idx = html.find(f'{quote_mark}{key}{quote_mark}:', start)
+        bracket = html.find('[', idx)
+        if idx == -1 or bracket == -1:
+            continue
+        chunk = html[bracket:bracket + 800000]
+        chunk = chunk.replace('\\"', '"')
+        chunk = chunk.replace('\\\\', '\\')
+        try:
+            return json.JSONDecoder().raw_decode(chunk)[0]
+        except json.JSONDecodeError:
+            continue
+    return []
+
+# --------------------------------------------------------------
+def task_cost(stats):
+    """Median USD per task, or None when nothing was priced."""
+    if not stats.get("pricedSampleCount"):
+        return None
+    return stats.get("medianUsd")
+
+# --------------------------------------------------------------
 def extract_entries(html):
-    """Extract leaderboard entries from JSON
-    embedded (escaped) in the page HTML."""
-    marker = '\\"entries\\":'
-    idx = html.find(marker)
-    if idx == -1:
-        marker = '"entries":'
-        idx = html.find(marker)
-    if idx == -1:
-        return []
-    start = html.find('[', idx)
-    if start == -1:
-        return []
-    chunk = html[start:start + 500000]
-    chunk = chunk.replace('\\"', '"')
-    chunk = chunk.replace('\\\\', '\\')
-    decoder = json.JSONDecoder()
-    try:
-        entries, _ = decoder.raw_decode(chunk)
-    except json.JSONDecodeError:
-        return []
+    """The Coding Index rows, best first.
+
+    Scores and ranks come from the index board, which is
+    what the page shows; display names and licences come
+    from the snapshot rows, and the cost per task from the
+    cost stats, all matched by contender name.
+    """
+    index = json_list(html, "indexBoard", "entries")
+    rows = json_list(html, "snapshot", "rows")
+    info = {r.get("contenderName"): r for r in rows}
+    costs = {c.get("contenderName"): c for c in
+             json_list(html, "costStats", "entries")}
+    entries = []
+    for item in sorted(index,
+                       key=lambda e: e.get("rank", 10**9)):
+        row = info.get(item.get("contenderName"), {})
+        entries.append({
+            "name": row.get("model")
+                    or item.get("contenderName", ""),
+            "license": row.get("license"),
+            "score": item.get("indexScore", 0),
+            "cost": task_cost(costs.get(
+                item.get("contenderName"), {})),
+        })
     return entries
 
 # --------------------------------------------------------------
 def extract_cutoff(html):
-    """Read the date the leaderboard's votes end on.
+    """Read the date the index's data ends on.
 
-    Arena publishes it as voteCutoffISOString next to the
+    Arena publishes it as cutoffTime next to the index
     entries. It is what the board actually reflects, which
-    is usually a few days before we download it.
+    is usually a day or more before we download it.
     """
     match = re.search(
-        r'voteCutoffISOString\\?":\\?"(\d{4}-\d{2}-\d{2})',
-        html
+        r'cutoffTime\\?":\\?"(\d{4}-\d{2}-\d{2})', html
     )
     return match.group(1) if match else None
 
@@ -160,13 +185,19 @@ def model_page_url(name):
     )
 
 # --------------------------------------------------------------
-def get_vendor(name):
-    """Determine vendor category from name."""
+def get_vendor(name, license=None):
+    """Vendor category from the name, else the licence.
+
+    A model the name rules miss but that ships under an
+    open licence (anything but Proprietary) is open source.
+    """
     lower = name.lower()
     for vendor, keywords in VENDOR_RULES:
         for kw in keywords:
             if kw in lower:
                 return vendor
+    if license and license != "Proprietary":
+        return "opensource"
     return "other"
 
 # --------------------------------------------------------------
@@ -204,7 +235,8 @@ def write_header(ws, fonts):
     ws["A1"] = "Code"
     ws["B1"] = "Model"
     ws["C1"] = "Score"
-    for cell in [ws["A1"], ws["B1"], ws["C1"]]:
+    ws["D1"] = "Cost"
+    for cell in [ws["A1"], ws["B1"], ws["C1"], ws["D1"]]:
         cell.font = fonts["header"]
 
 # --------------------------------------------------------------
@@ -229,6 +261,9 @@ def write_row(ws, row, entry, fonts):
     ws.cell(
         row=row, column=3, value=entry["score"]
     ).font = fonts["base"]
+    cost = ws.cell(row=row, column=4, value=entry["cost"])
+    cost.font = fonts["base"]
+    cost.number_format = '"$"#,##0.00'
 
 # --------------------------------------------------------------
 def apply_sheet_layout(ws, count):
@@ -240,11 +275,12 @@ def apply_sheet_layout(ws, count):
     ws.column_dimensions["A"].width = 3
     ws.column_dimensions["B"].width = 38
     ws.column_dimensions["C"].width = 6
+    ws.column_dimensions["D"].width = 7
     for row in range(1, count + 2):
         ws.row_dimensions[row].height = 11
     for row_cells in ws.iter_rows(
         min_row=1, max_row=count + 1,
-        min_col=1, max_col=3
+        min_col=1, max_col=4
     ):
         for cell in row_cells:
             cell.alignment = no_pad
@@ -263,20 +299,18 @@ def save_to_excel(rows, output_file):
     wb.save(output_file)
 
 # --------------------------------------------------------------
-def build_rows(names, urls, scores, num_rows):
+def build_rows(entries, num_rows):
     """Build the top-N rows as plain dictionaries."""
-    count = min(
-        len(names), len(urls),
-        len(scores), num_rows
-    )
     return [
         {
-            "name": names[i],
-            "score": int(round(scores[i])),
-            "vendor": get_vendor(names[i]),
-            "url": urls[i],
+            "name": e["name"],
+            "score": int(round(e["score"])),
+            "vendor": get_vendor(e["name"], e["license"]),
+            "url": model_page_url(e["name"]),
+            "cost": None if e["cost"] is None
+                    else round(e["cost"], 2),
         }
-        for i in range(count)
+        for e in entries[:num_rows]
     ]
 
 # --------------------------------------------------------------
@@ -286,28 +320,14 @@ def process_board(board):
     print(f"Fetching {url} ...")
     html = fetch_html(url)
     entries = extract_entries(html)
-    entries.sort(
-        key=lambda e: e.get("rank", 10**9)
-    )
-    names = [
-        e["modelDisplayName"] for e in entries
-    ]
-    model_urls = [
-        model_page_url(n) for n in names
-    ]
-    scores = [
-        e["rating"] for e in entries
-    ]
-    print(f"  Found {len(names)} models")
-    if not names:
+    print(f"  Found {len(entries)} models")
+    if not entries:
         print(
             "  ERROR: no models found -- "
             "page format may have changed"
         )
         sys.exit(1)
-    rows = build_rows(
-        names, model_urls, scores, NUM_ROWS
-    )
+    rows = build_rows(entries, NUM_ROWS)
     save_to_excel(rows, board["xlsx"])
     print(f"  Saved to {board['xlsx']}")
     return rows, extract_cutoff(html)
@@ -333,7 +353,7 @@ def main():
     boards = []
     for board in BOARDS:
         rows, cutoff = process_board(board)
-        print(f"  Votes counted through {cutoff}")
+        print(f"  Data through {cutoff}")
         boards.append({
             "label": board["label"],
             "url": board["url"],

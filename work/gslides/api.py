@@ -24,7 +24,7 @@ Usage:
     reqs += style_span("box1", 0, 5, size=12, bold=True)
 
 Created: 2026-09-14
-Last updated: 2026-10-20
+Last updated: 2026-12-11
 """
 
 EMU_PER_INCH = 914400
@@ -326,12 +326,74 @@ def swap_cell_text(table_id, row, column, old, new):
     return reqs
 
 
+# The narrowest column width the API will set, in EMU.
+MIN_COLUMN = 406400
+
+
+# --------------------------------------------------------------
+def column_widths(table_id, widths_emu):
+    """Set table columns to widths: {column index: EMU}."""
+    return [{"updateTableColumnProperties": {
+        "objectId": table_id, "columnIndices": [index],
+        "tableColumnProperties": {"columnWidth": {
+            "magnitude": width, "unit": "EMU"}},
+        "fields": "columnWidth"}}
+        for index, width in sorted(widths_emu.items())]
+
+
+# --------------------------------------------------------------
+def insert_column(table_id, after):
+    """Insert an empty column right of one column.
+
+    Slides narrows the other columns to make room, so set
+    the widths afterwards (column_widths).
+    """
+    return [{"insertTableColumns": {
+        "tableObjectId": table_id,
+        "cellLocation": {"rowIndex": 0, "columnIndex": after},
+        "insertRight": True, "number": 1}}]
+
+
+# --------------------------------------------------------------
+def cell_style(table_id, row, column, font, size, bold,
+               align, colour=None):
+    """Set a cell's font, size, weight, colour, alignment."""
+    style = {"fontFamily": font, "bold": bold,
+             "fontSize": {"magnitude": size, "unit": "PT"}}
+    fields = "fontFamily,bold,fontSize"
+    if colour:
+        style["foregroundColor"] = {
+            "opaqueColor": rgb(colour)}
+        fields += ",foregroundColor"
+    return [{"updateTextStyle": {
+        **cell_at(table_id, row, column),
+        "textRange": {"type": "ALL"},
+        "style": style, "fields": fields}},
+        {"updateParagraphStyle": {
+            **cell_at(table_id, row, column),
+            "textRange": {"type": "ALL"},
+            "style": {"alignment": align},
+            "fields": "alignment"}}]
+
+
 # --------------------------------------------------------------
 def cell_link(table_id, row, column, url):
     """Point all of a cell's text at one link."""
     return [{"updateTextStyle": {
         **cell_at(table_id, row, column),
         "textRange": {"type": "ALL"},
+        "style": {"link": {"url": url}},
+        "fields": "link",
+    }}]
+
+
+# --------------------------------------------------------------
+def span_link(box_id, start, end, url):
+    """Point one span of a box's text at one link."""
+    return [{"updateTextStyle": {
+        "objectId": box_id,
+        "textRange": {"type": "FIXED_RANGE",
+                      "startIndex": start, "endIndex": end},
         "style": {"link": {"url": url}},
         "fields": "link",
     }}]

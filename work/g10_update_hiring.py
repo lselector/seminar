@@ -35,7 +35,7 @@ Usage:
     python3 g10_update_hiring.py 2026-10-02 --json hiring.json
 
 Created: 2026-09-27
-Last updated: 2026-09-27
+Last updated: 2026-12-11
 """
 
 from layout import skeleton as K
@@ -227,23 +227,14 @@ def plan_for(blocks):
             for key in KEYS:
                 report_frozen(deck, [T.shape_id(key, T.BOX)],
                               LABEL)
-                batches.append((key, topic_requests(
-                    deck, key, blocks.get(key), urls)))
+                url = urls.get(T.shape_id(key, T.PICTURE))
+                batches.append((key, W.refresh_topic(
+                    deck, key, blocks.get(key), url)))
             return batches
 
         return plan
 
     return make
-
-
-# --------------------------------------------------------------
-def topic_requests(deck, key, block, urls):
-    """Words and picture for one topic, as far as allowed."""
-    picture = T.shape_id(key, T.PICTURE)
-    url = urls.get(picture)
-    if block:
-        return W.refresh_topic(deck, key, block, url)
-    return W.refresh_picture(deck, picture, url)
 
 
 # --------------------------------------------------------------

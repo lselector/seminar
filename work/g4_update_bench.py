@@ -2,26 +2,31 @@
 """
 Step 4: refresh the Benchmarks slide of a live deck.
 
-Runs sources/leaderboard.py for fresh LM Arena numbers and
-the date the site says its votes run through (the vote
-cutoff), then updates the Benchmarks slide in one of two
-ways.
+Runs sources/leaderboard.py for fresh numbers from the Arena
+Agent Code board (https://arena.ai/leaderboard/agent/code)
+and the date its data runs through (the cutoff), then
+updates the Benchmarks slide in one of two ways.
 
 The script's own slide (s-bench): if the cutoff is newer
-than the one shown, the legend, cutoff note and the two
-columns are rebuilt. Boxes you filled stay as they were.
+than the one shown, the legend, cutoff note and the column
+are rebuilt. Boxes you filled stay as they were.
 
-A slide you built by hand, with two tables whose header row
-reads Code | Model | Score: each table is filled in place
-from its board, matched by the board's link in the caption
-above it ("LM Arena Text https://lmarena.ai/leaderboard/text",
-"LM Arena Coding .../leaderboard/text/coding"); without such
-a caption, boards go to tables left to right. A changed row
-gets the new model name and link,
-the vendor colour in its Code cell, and the score. The box
-holding a date ("Data for Sept 02") gets the cutoff date.
-Nothing else on that slide is touched: fonts, row heights,
-the legend and your notes all stay.
+A slide you built by hand, with a table whose header row
+reads Code | Model | Score: the table under the caption
+linking to the board is filled in place; without such a
+caption, the leftmost table is. Any other board table is
+deleted with its caption, and a kept caption linking to
+another board is set to this board's name and link ("Arena
+Agent Code https://arena.ai/leaderboard/agent/code"). A changed row
+gets the new model name and link, the vendor colour in its
+Code cell, and the score; every row gets the median cost
+per task and a bar beside the score and beside the cost.
+Columns the table lacks (Code | Model | Score | bar | Cost
+| bar) are added once and the columns resized to fill it.
+The box holding a date ("Data for
+Sept 02") gets the cutoff date. Nothing else on that slide
+is touched: fonts, row heights, the legend and your notes
+all stay.
 
 Usage:
     python3 g4_update_bench.py                 this week's Friday
@@ -30,7 +35,7 @@ Usage:
     python3 g4_update_bench.py --no-fetch      use cached JSON
 
 Created: 2026-09-14
-Last updated: 2026-10-25
+Last updated: 2026-12-11
 """
 
 import datetime as dt
@@ -56,6 +61,30 @@ DATE_BOX = T.shape_id(T.PAGE_BENCH, "date")
 LABEL = "benchmarks"
 URL = re.compile(r"https?://\S+")
 
+# The table's columns: Code | Model | Score | bar | Cost |
+# bar, and each one's share of the table's width when step
+# 4 has to add columns. A blank header is a bar column.
+LAYOUT = ["Code", "Model", "Score", "", "Cost", ""]
+SHARES = [0.08, 0.40, 0.09, 0.16, 0.11, 0.16]
+TABLE_FONT = "Calibri"
+TABLE_SIZE = 8
+# Bars are drawn small, so more blocks fit and none wraps.
+BAR_SIZE = 4
+
+# Bars are runs of block characters, eighths at the end,
+# as many blocks as fit the bar column's width at BAR_SIZE.
+# A block measured 0.71 em on a thumbnail, but the Slides
+# editor draws it wider (16 at 8 pt wrapped in a 1.33 in
+# column), so 0.78 em is budgeted and 0.1 in stays free.
+# A bar is never longer than BAR_MAX blocks.
+BAR_MAX = 20
+BLOCK_EM = 0.78
+BAR_MARGIN = 0.1
+BAR_PARTS = " ▏▎▍▌▋▊▉"
+BAR_COLOURS = {3: (0x8F, 0xAA, 0xDC), 5: (0xF4, 0xB1, 0x83)}
+# Scores are drawn from this floor, the Elo-style start.
+SCORE_FLOOR = 1000
+
 # The hand-made tables use a lighter grey for other vendors.
 TABLE_COLORS = {**B.VENDOR_COLORS, "other": (0xD9, 0xD9, 0xD9)}
 
@@ -63,7 +92,7 @@ TABLE_COLORS = {**B.VENDOR_COLORS, "other": (0xD9, 0xD9, 0xD9)}
 # --------------------------------------------------------------
 def fetch_leaderboard():
     """Run sources/leaderboard.py so the JSON is current."""
-    log("Fetching LM Arena leaderboards")
+    log("Fetching the Arena Agent Code leaderboard")
     done = subprocess.run([sys.executable, "-m",
                            "sources.leaderboard"],
                           cwd=ROOT, capture_output=True,
@@ -85,7 +114,7 @@ def load_boards():
 
 # --------------------------------------------------------------
 def cutoff_day(boards):
-    """The latest vote cutoff the site gives, as a date."""
+    """The latest data cutoff the site gives, as a date."""
     days = [b["cutoff"] for b in boards if b.get("cutoff")]
     return dt.date.fromisoformat(max(days)) if days else None
 
@@ -97,45 +126,130 @@ def url_path(url):
 
 
 # --------------------------------------------------------------
-def caption_for(page, board):
-    """The box linking to this board's page, or None."""
+def board_link(text):
+    """The first leaderboard link in a text, as a match."""
+    for match in URL.finditer(text):
+        if url_path(match.group()).startswith("/leaderboard"):
+            return match
+    return None
+
+
+# --------------------------------------------------------------
+def captions(page):
+    """The boxes on a page that link to a leaderboard."""
+    return [s for s in page.text_shapes() if board_link(s.text)]
+
+
+# --------------------------------------------------------------
+def nearest(shapes, x):
+    """The shape whose left edge is closest to x, or None."""
+    return min(shapes, key=lambda s: abs(s.rect.x - x),
+               default=None)
+
+
+# --------------------------------------------------------------
+def board_table(page, board, tables):
+    """The table under the board's caption, else the first."""
     path = url_path(board.get("url", ""))
-    for shape in page.text_shapes():
-        if path and any(url_path(u) == path
-                        for u in URL.findall(shape.text)):
-            return shape
-    return None
+    for shape in captions(page):
+        if url_path(board_link(shape.text).group()) == path:
+            return nearest(tables, shape.rect.x)
+    return tables[0]
 
 
 # --------------------------------------------------------------
-def pair_tables(page, boards):
-    """Match each board to the table under its caption."""
+def caption_requests(shape, board):
+    """Set a caption to the board's name and link.
+
+    Only a caption linking elsewhere (an older board) is
+    rewritten; one already linking here keeps its wording.
+    """
+    text, url = shape.text, board["url"]
+    link = board_link(text)
+    if url_path(link.group()) == url_path(url):
+        return []
+    edits = [(link.start(), link.end(), url)]
+    label = text[:link.start()].strip()
+    if label:
+        start = text.index(label)
+        edits.append((start, start + len(label), board["label"]))
+    reqs = W.edit_spans(shape, edits)
+    if not reqs:
+        return []
+    new = W.apply_edits(text, edits)
+    start = R.u16(new[:new.index(url)])
+    return reqs + S.span_link(shape.id, start,
+                              start + R.u16(url), url)
+
+
+# --------------------------------------------------------------
+def tables_requests(page, board):
+    """Fill the board's table; delete the other tables."""
     tables = K.board_tables(page)
-    pairs = []
-    for index, board in enumerate(boards[:len(tables)]):
-        caption = caption_for(page, board)
-        table = tables[index]
-        if caption:
-            x = caption.rect.x
-            table = min(tables, key=lambda t: abs(t.rect.x - x))
-        pairs.append((table, board))
-    return pairs
+    table = board_table(page, board, tables)
+    boxes = captions(page)
+    kept = nearest(boxes, table.rect.x)
+    reqs = table_requests(table, board)
+    for other in tables:
+        if other is table:
+            continue
+        reqs += S.delete_object(other.id)
+        box = nearest(boxes, other.rect.x)
+        if box and box is not kept:
+            reqs += S.delete_object(box.id)
+    if kept:
+        reqs += caption_requests(kept, board)
+    return reqs
 
 
 # --------------------------------------------------------------
-def find_date_box(page):
-    """The first text box on the page that holds a date."""
-    for shape in page.text_shapes():
-        if W.DATE_WORDS.search(shape.text):
-            return shape
-    return None
+def bar_cells(widths, column):
+    """How many blocks fit across one bar column."""
+    if column >= len(widths) or not widths[column]:
+        return BAR_MAX
+    block = BLOCK_EM * BAR_SIZE / 72
+    room = widths[column] / S.EMU_PER_INCH - BAR_MARGIN
+    return max(1, min(BAR_MAX, int(room / block)))
 
 
 # --------------------------------------------------------------
-def row_requests(table, row, entry):
+def bar(fraction, cells):
+    """A bar of block characters for a fraction from 0 to 1."""
+    eighths = round(max(0.0, min(1.0, fraction)) * cells * 8)
+    full, part = divmod(eighths, 8)
+    text = "█" * full + (BAR_PARTS[part] if part else "")
+    return text or BAR_PARTS[1]
+
+
+# --------------------------------------------------------------
+def bar_texts(entries, cells):
+    """(score bar, cost bar) for each entry, scaled to the
+    best score above SCORE_FLOOR and the highest cost.
+
+    cells is the most blocks each bar column holds.
+    """
+    top = max((e.get("score", 0) for e in entries),
+              default=0) - SCORE_FLOOR
+    dear = max((e.get("cost") or 0 for e in entries),
+               default=0)
+    return [(bar((e.get("score", 0) - SCORE_FLOOR) / top
+                 if top > 0 else 0, cells[0]),
+             " " if e.get("cost") is None or not dear
+             else bar(e["cost"] / dear, cells[1]))
+            for e in entries]
+
+
+# --------------------------------------------------------------
+def cost_label(entry):
+    """The cost per task as the page shows it: $23.46."""
+    cost = entry.get("cost")
+    return "n/a" if cost is None else f"${cost:,.2f}"
+
+
+# --------------------------------------------------------------
+def row_requests(table, row, old, entry, bars):
     """Requests that make one table row show one entry."""
-    old = (table.cells[row] + ["", "", ""])[:3]
-    name, score = entry.get("name", ""), str(entry.get("score"))
+    name = entry.get("name", "")
     reqs = []
     if old[1] != name:
         colour = TABLE_COLORS.get(entry.get("vendor"),
@@ -144,44 +258,135 @@ def row_requests(table, row, entry):
         reqs += S.swap_cell_text(table.id, row, 1, old[1], name)
         if entry.get("url"):
             reqs += S.cell_link(table.id, row, 1, entry["url"])
-    return reqs + S.swap_cell_text(table.id, row, 2, old[2],
-                                   score)
-
-
-# --------------------------------------------------------------
-def table_requests(table, board):
-    """Requests that fill one table from one board."""
-    entries = board.get("entries", [])
-    reqs = []
-    for row in range(1, len(table.cells)):
-        if row - 1 < len(entries):
-            reqs += row_requests(table, row, entries[row - 1])
+    new = [str(entry.get("score")), bars[0],
+           cost_label(entry), bars[1]]
+    for column, text in enumerate(new, start=2):
+        reqs += S.swap_cell_text(table.id, row, column,
+                                 old[column], text)
     return reqs
 
 
 # --------------------------------------------------------------
+def missing_columns(head):
+    """(after, header) for each column LAYOUT lacks, in order."""
+    have = [h.strip().lower() for h in head]
+    missing = []
+    for index, want in enumerate(LAYOUT):
+        if index < len(have) and have[index] == want.lower():
+            continue
+        have.insert(index, want.lower())
+        missing.append((index - 1, want))
+    return missing
+
+
+# --------------------------------------------------------------
+def with_columns(cells, missing):
+    """A row's cells as they will be once columns are added."""
+    row = list(cells)
+    for after, _ in missing:
+        row.insert(after + 1, "")
+    return (row + [""] * len(LAYOUT))[:len(LAYOUT)]
+
+
+# --------------------------------------------------------------
+def planned_widths(table, missing):
+    """Each column's width in EMU once columns are added.
+
+    Added columns resize all of them to SHARES of the
+    table's width; [] when that width is unknown.
+    """
+    total = sum(table.columns)
+    if not missing:
+        return list(table.columns)
+    if not total:
+        return []
+    return [max(S.MIN_COLUMN, round(share * total))
+            for share in SHARES]
+
+
+# --------------------------------------------------------------
+def column_requests(table, missing, widths):
+    """Add the missing columns, sized and with headers."""
+    reqs = []
+    for after, header in missing:
+        reqs += S.insert_column(table.id, after)
+        if header:
+            reqs += S.swap_cell_text(table.id, 0, after + 1,
+                                     "", header)
+    if missing and widths:
+        reqs += S.column_widths(table.id,
+                                dict(enumerate(widths)))
+    return reqs
+
+
+# --------------------------------------------------------------
+def style_requests(table, missing, rows):
+    """Font and alignment for added columns and all bars.
+
+    Every bar cell gets its size, colour and alignment each
+    time the table changes, so a copied or older table
+    always ends up with BAR_SIZE bars.
+    """
+    reqs = []
+    for row in range(1, rows):
+        for column, colour in BAR_COLOURS.items():
+            reqs += S.cell_style(table.id, row, column,
+                                 TABLE_FONT, BAR_SIZE, False,
+                                 "START", colour)
+    for after, header in missing:
+        if not header:
+            continue
+        for row in range(rows):
+            reqs += S.cell_style(
+                table.id, row, after + 1, TABLE_FONT,
+                TABLE_SIZE, row == 0, "END" if row else "START")
+    return reqs
+
+
+# --------------------------------------------------------------
+def table_requests(table, board):
+    """Requests that fill one table from one board.
+
+    A table missing the Cost or bar columns gets them, in
+    the table's font: bold header, figures right-aligned.
+    """
+    entries = board.get("entries", [])
+    rows = min(len(table.cells), len(entries) + 1)
+    missing = missing_columns(table.cells[0])
+    widths = planned_widths(table, missing)
+    reqs = column_requests(table, missing, widths)
+    cells = (bar_cells(widths, 3), bar_cells(widths, 5))
+    bars = bar_texts(entries[:rows - 1], cells)
+    for row in range(1, rows):
+        old = with_columns(table.cells[row], missing)
+        reqs += row_requests(table, row, old,
+                             entries[row - 1], bars[row - 1])
+    if not reqs:
+        return []
+    return reqs + style_requests(table, missing, rows)
+
+
+# --------------------------------------------------------------
 def hand_requests(deck, boards):
-    """Fill the hand-made tables and date; [] if current."""
+    """Fill the hand-made table and date; [] if current."""
     page = K.table_page(deck)
     if not page:
         return []
-    reqs = []
-    for table, board in pair_tables(page, boards):
-        reqs += table_requests(table, board)
+    reqs = tables_requests(page, boards[0])
     day = cutoff_day(boards)
     if day:
-        reqs += W.replace_date(find_date_box(page), day)
+        reqs += W.replace_date(W.date_box(page), day)
     return reqs
 
 
 # --------------------------------------------------------------
 def allowed_ids(deck):
-    """The hand-made tables and date box this step may change."""
+    """The hand-made tables, captions and date box."""
     page = K.table_page(deck)
     if not page or deck.slide(T.PAGE_BENCH):
         return ()
-    ids = [s.id for s in K.board_tables(page)]
-    box = find_date_box(page)
+    ids = [s.id for s in K.board_tables(page) + captions(page)]
+    box = W.date_box(page)
     return tuple(ids + ([box.id] if box else []))
 
 
@@ -190,7 +395,7 @@ def script_requests(deck, data, force):
     """Rebuild the script's page unless it is current."""
     if not page_or_stop(deck, T.PAGE_BENCH, LABEL):
         return []
-    note = B.cutoff_note(data["boards"][:2])
+    note = B.cutoff_note(data["boards"])
     shown = deck.shape(DATE_BOX)
     if shown and shown.text.strip() == note and not force:
         log(f"{LABEL}: already current ({note}).")
@@ -208,7 +413,7 @@ def plan_for(data, force):
     # --------------------------------------
     def plan(deck):
         """The script's page, or else the hand-made one."""
-        boards = data["boards"][:2]
+        boards = data["boards"]
         if deck.slide(T.PAGE_BENCH):
             return [(LABEL, script_requests(deck, data, force))]
         if not K.table_page(deck):

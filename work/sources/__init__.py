@@ -1,6 +1,6 @@
 """
-Outside content, fetched on this machine: LM Arena
-leaderboards, downloads, Chrome screenshots, ImageMagick
+Outside content, fetched on this machine: the Arena
+leaderboard, downloads, Chrome screenshots, ImageMagick
 cleaning. No Google Slides.
 
 Depends on layout only. See README.md here.

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Find the LM Arena benchmarks page in a deck.
+Find the Arena benchmarks page in a deck.
 
-The benchmarks page holds two tables whose header row reads
-Code | Model | Score, one per board (English, Coding). The
+The benchmarks page holds a table whose header row reads
+Code | Model | Score, filled from the Agent Code board. The
 author designed that page by hand, and each new deck starts
 from a copy of the last one, so the page is found by its
 tables, not by an id. A deck made before that carries the
@@ -18,7 +18,7 @@ Usage:
     tables = K.board_tables(page)
 
 Created: 2026-09-18
-Last updated: 2026-09-18
+Last updated: 2026-12-10
 """
 
 from gslides import deck as G

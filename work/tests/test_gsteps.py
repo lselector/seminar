@@ -508,11 +508,25 @@ def test_aa_script_slide_needs_no_exception():
 
 
 # --------------------------------------------------------------
+def test_aa_bullets_need_the_script_box():
+    """A hand-made slide drops the bullets; s-aa-index keeps."""
+    block = Block(headline=AA.HEADLINE, bullets=["x"])
+    assert AA.usable_block(hand_aa_deck(), block) is None
+    assert AA.usable_block(lived(), block) is block
+    assert AA.usable_block(hand_aa_deck(), None) is None
+
+
+# --------------------------------------------------------------
 def test_aa_date_is_rewritten_in_deck_style():
     """Sept 10 becomes Sept 14; new text goes in first."""
     assert W.date_label(dt.date(2026, 9, 14)) == "Sept 14"
-    assert AA.DATE.match("Sept 10") and AA.DATE.match("May 3")
-    assert not AA.DATE.match("Sept 10 was busy")
+    whole = W.DATE_WORDS.fullmatch
+    assert whole("Sept 10") and whole("May 3")
+    assert whole("Dec 3, 2026")
+    assert not whole("Sept 10 was busy")
+    text = "Dec 3, 2026"
+    edit = W.date_edit(text, dt.date(2027, 1, 8))
+    assert W.apply_edits(text, [edit]) == "Jan 8, 2027"
     box = hand_aa_deck().shape("g_date")
     reqs = W.replace_date(box, dt.date(2026, 9, 14))
     assert reqs[0]["insertText"]["insertionIndex"] == 7
@@ -534,7 +548,7 @@ def test_replace_date_keeps_words_and_padding():
 
 # --------------------------------------------------------------
 def hand_bench_deck():
-    """A talk whose Benchmarks slide is two hand-made tables."""
+    """A talk whose Benchmarks slide has two hand-made tables."""
     sid = "g_bench"
 
     # --------------------------------------
@@ -565,33 +579,28 @@ def hand_bench_deck():
     return G.Deck(id="d", title="t", revision="r", slides=slides)
 
 
+AGENT_URL = "https://arena.ai/leaderboard/agent/code"
 BOARDS = [
-    {"label": "English", "cutoff": "2026-09-13",
-     "url": "https://arena.ai/leaderboard/text", "entries": [
-        {"name": "claude-fable-5", "score": 1506,
-         "vendor": "anthropic", "url": "https://a/fable"}]},
-    {"label": "Coding", "cutoff": "2026-09-12",
-     "url": "https://arena.ai/leaderboard/text/coding",
-     "entries": [
+    {"label": "Arena Agent Code", "cutoff": "2026-09-13",
+     "url": AGENT_URL, "entries": [
         {"name": "gpt-6", "score": 1543, "vendor": "openai",
-         "url": "https://a/gpt"},
-        {"name": "same", "score": 1401, "vendor": "other"}]},
+         "url": "https://a/gpt", "cost": 2.5},
+        {"name": "same", "score": 1401, "vendor": "other",
+         "cost": None}]},
 ]
 
 
 # --------------------------------------------------------------
-def test_bench_tables_are_matched_by_their_captions():
-    """Each board goes to the table under its own link."""
+def test_bench_table_is_found_by_its_caption():
+    """The table under the board's link, else the leftmost."""
     deck = hand_bench_deck()
     page = deck.slide("g_bench")
-    pairs = BENCH.pair_tables(page, BOARDS)
-    assert [(t.id, b["label"]) for t, b in pairs] == \
-        [("g_t_en", "English"), ("g_t_co", "Coding")]
-    deck.shape("g_en").rect = L.Rect(3.0, 0.6, 3, 1)
-    deck.shape("g_co").rect = L.Rect(0.1, 0.6, 3, 1)
-    pairs = BENCH.pair_tables(page, BOARDS)
-    assert [(t.id, b["label"]) for t, b in pairs] == \
-        [("g_t_co", "English"), ("g_t_en", "Coding")]
+    tables = BK.board_tables(page)
+    pick = BENCH.board_table(page, BOARDS[0], tables)
+    assert pick.id == "g_t_en"
+    deck.shape("g_co").text = "Arena Agent Code " + AGENT_URL
+    pick = BENCH.board_table(page, BOARDS[0], tables)
+    assert pick.id == "g_t_co"
 
 
 # --------------------------------------------------------------
@@ -599,20 +608,127 @@ def test_bench_rows_change_only_what_differs():
     """New name: colour, text, link. Same name: score only."""
     deck = hand_bench_deck()
     table = deck.shape("g_t_co")
-    reqs = BENCH.table_requests(table, BOARDS[1])
+    reqs = BENCH.table_requests(table, BOARDS[0])
     kinds = [next(iter(r)) for r in reqs]
     assert kinds.count("updateTableCellProperties") == 1
     texts = [r["insertText"]["text"] for r in reqs
              if "insertText" in r]
-    assert texts == ["gpt-6", "1543", "1401"], texts
-    colour = reqs[0]["updateTableCellProperties"]
-    assert colour["tableRange"]["location"] == \
-        {"rowIndex": 1, "columnIndex": 0}
+    full = "█" * 20
+    assert texts == ["Cost", "gpt-6", "1543", full, "$2.50",
+                     full, "1401", "█" * 14 + "▊", "n/a", " "], \
+        texts
+    colour = [r for r in reqs
+              if "updateTableCellProperties" in r][0]
+    assert colour["updateTableCellProperties"]["tableRange"][
+        "location"] == {"rowIndex": 1, "columnIndex": 0}
+
+
+# --------------------------------------------------------------
+def test_bench_missing_columns_are_added_once():
+    """Score bar, Cost and cost bar go in where missing."""
+    assert BENCH.missing_columns(["Code", "Model", "Score"]) \
+        == [(2, ""), (3, "Cost"), (4, "")]
+    assert BENCH.missing_columns(
+        ["Code", "Model", "Score", "Cost"]) == [(2, ""), (4, "")]
+    assert BENCH.with_columns(["■", "x", "9", "$1"],
+                              [(2, ""), (4, "")]) == \
+        ["■", "x", "9", "", "$1", ""]
+    deck = hand_bench_deck()
+    table = deck.shape("g_t_co")
+    table.columns = [500000] * 3
+    reqs = BENCH.table_requests(table, BOARDS[0])
+    kinds = [next(iter(r)) for r in reqs]
+    assert kinds.count("insertTableColumns") == 3
+    assert kinds.count("updateTableColumnProperties") == 6
+    table.cells = [["Code", "Model", "Score", "", "Cost", ""],
+                   ["■", "gpt-6", "1543", "█" * 20, "$2.50",
+                    "█" * 20],
+                   ["■", "same", "1401", "█" * 14 + "▊", "n/a",
+                    " "]]
+    assert BENCH.table_requests(table, BOARDS[0]) == []
+
+
+# --------------------------------------------------------------
+def test_bench_every_bar_is_restyled_on_change():
+    """Any change restyles all bar cells, not only new bars."""
+    deck = hand_bench_deck()
+    table = deck.shape("g_t_co")
+    table.cells = [["Code", "Model", "Score", "", "Cost", ""],
+                   ["■", "gpt-6", "1543", "█" * 20, "$2.50",
+                    "█" * 20],
+                   ["■", "same", "1400", "█" * 14 + "▊", "n/a",
+                    " "]]
+    reqs = BENCH.table_requests(table, BOARDS[0])
+    sizes = [r["updateTextStyle"]["style"]["fontSize"]["magnitude"]
+             for r in reqs if "updateTextStyle" in r]
+    assert sizes == [BENCH.BAR_SIZE] * 4, sizes
+
+
+# --------------------------------------------------------------
+def test_bench_bars_fit_their_column():
+    """A full bar is as many blocks as the column holds."""
+    inch = 914400
+    widths = [0, 0, 0, round(0.93 * inch), 0, inch // 2]
+    assert BENCH.bar_cells(widths, 3) == 19
+    assert BENCH.bar_cells(widths, 5) == 9
+    widths[5] = round(1.333 * inch)
+    assert BENCH.bar_cells(widths, 5) == BENCH.BAR_MAX
+    assert BENCH.bar_cells([], 3) == BENCH.BAR_MAX
+    block = BENCH.BLOCK_EM * BENCH.BAR_SIZE / 72
+    for width in (0.5, 0.93, 1.0, 2.0):
+        cells = BENCH.bar_cells([round(width * inch)] * 6, 3)
+        assert cells * block <= width - BENCH.BAR_MARGIN
+        assert len(BENCH.bar(1.0, cells)) == cells
+        assert len(BENCH.bar(0.99, cells)) <= cells
+
+
+# --------------------------------------------------------------
+def test_bench_bars_scale_from_the_floor():
+    """Top score and top cost fill the bar; eighths round."""
+    bars = BENCH.bar_texts([{"score": 1400, "cost": 4.0},
+                            {"score": 1200, "cost": 1.0},
+                            {"score": 900, "cost": None}],
+                           (10, 10))
+    assert bars[0] == ("█" * 10, "█" * 10)
+    assert bars[1] == ("█████", "██▌")
+    assert bars[2] == ("▏", " ")
+
+
+# --------------------------------------------------------------
+def test_bench_keeps_one_table_and_relabels_its_caption():
+    """The other table and caption go; the kept caption
+    gets the board's name and link."""
+    deck = hand_bench_deck()
+    reqs = BENCH.hand_requests(deck, BOARDS)
+    deleted = [r["deleteObject"]["objectId"] for r in reqs
+               if "deleteObject" in r]
+    assert sorted(deleted) == ["g_co", "g_t_co"]
+    added = [r["insertText"]["text"] for r in reqs
+             if r.get("insertText", {}).get("objectId")
+             == "g_en"]
+    assert added == [AGENT_URL, "Arena Agent Code"], added
+    links = [r["updateTextStyle"] for r in reqs
+             if "link" in r.get("updateTextStyle",
+                                {}).get("style", {})
+             and r["updateTextStyle"]["objectId"] == "g_en"]
+    assert links[0]["style"]["link"]["url"] == AGENT_URL
+    assert links[0]["textRange"]["startIndex"] == 17
+
+
+# --------------------------------------------------------------
+def test_bench_caption_already_current_is_left_alone():
+    """A caption that already names the board is unchanged."""
+    deck = hand_bench_deck()
+    box = deck.shape("g_en")
+    box.text = "Arena Agent Code\v" + AGENT_URL + " "
+    assert BENCH.caption_requests(box, BOARDS[0]) == []
+    box.text = "My own words " + AGENT_URL
+    assert BENCH.caption_requests(box, BOARDS[0]) == []
 
 
 # --------------------------------------------------------------
 def test_bench_hand_page_uses_the_site_cutoff_date():
-    """The latest cutoff lands in the date box, padded."""
+    """The cutoff lands in the date box, padded."""
     deck = hand_bench_deck()
     reqs = BENCH.hand_requests(deck, BOARDS)
     dates = [r["insertText"]["text"] for r in reqs
@@ -620,7 +736,7 @@ def test_bench_hand_page_uses_the_site_cutoff_date():
              == "g_date"]
     assert dates == ["Sept 13"], dates
     assert set(BENCH.allowed_ids(deck)) == \
-        {"g_t_en", "g_t_co", "g_date"}
+        {"g_t_en", "g_t_co", "g_en", "g_co", "g_date"}
 
 
 # --------------------------------------------------------------
@@ -985,7 +1101,7 @@ def test_preflight_does_not_ask_to_review_decoration():
     """Epigraph, legend and cutoff note are not content."""
     lines = CHECK.unreviewed(lived())
     text = " ".join(lines)
-    assert "Votes counted" not in text
+    assert "Data through" not in text
     assert "Agents got" not in text
     assert any("Meta ships" in line for line in lines)
 

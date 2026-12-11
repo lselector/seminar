@@ -43,7 +43,7 @@ Usage:
     python3 g7_update_layoffs.py --json lay.json words too
 
 Created: 2026-09-14
-Last updated: 2026-09-14
+Last updated: 2026-12-11
 """
 
 import datetime as dt
@@ -128,16 +128,6 @@ def blocks_from(data, config):
             found[key] = block_from(data[part], headline,
                                     config[url_key])
     return found
-
-
-# --------------------------------------------------------------
-def topic_requests(deck, key, block, urls):
-    """Words and picture for one topic, as far as allowed."""
-    picture = T.shape_id(key, T.PICTURE)
-    url = urls.get(picture)
-    if block:
-        return W.refresh_topic(deck, key, block, url)
-    return W.refresh_picture(deck, picture, url)
 
 
 # --------------------------------------------------------------
@@ -252,8 +242,9 @@ def plan_for(blocks):
             for _, key, _, _ in TOPICS:
                 report_frozen(deck, [T.shape_id(key, T.BOX)],
                               LABEL)
-                batches.append((key, topic_requests(
-                    deck, key, blocks.get(key), urls)))
+                url = urls.get(T.shape_id(key, T.PICTURE))
+                batches.append((key, W.refresh_topic(
+                    deck, key, blocks.get(key), url)))
             return batches
 
         return plan

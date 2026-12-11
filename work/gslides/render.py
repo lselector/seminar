@@ -690,9 +690,9 @@ def bench_geometry(boards, B):
 
 # --------------------------------------------------------------
 def render_bench(slide_id, tag, data, B, fill=YELLOW):
-    """Draw the LM Arena page from the leaderboard JSON."""
+    """Draw the Arena page from the leaderboard JSON."""
     reqs = render_title(slide_id, tag, "Benchmarks")
-    boards = (data or {}).get("boards", [])[:2]
+    boards = (data or {}).get("boards", [])
     if not boards:
         return reqs
     reqs += render_legend(slide_id, tag, B, fill)

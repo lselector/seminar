@@ -509,7 +509,7 @@ def test_cutoff_line_reads_well():
         {"label": "Coding", "cutoff": "2026-09-11"},
     ]
     assert B.cutoff_note(same) == (
-        "Votes counted through Sept 11, 2026"
+        "Data through Sept 11, 2026"
     )
     differ = [
         {"label": "English", "cutoff": "2026-09-11"},

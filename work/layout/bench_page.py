@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Measurements and wording for the LM Arena benchmarks slide.
+Measurements and wording for the Arena benchmarks slide.
 
 The page shows the JSON sources/leaderboard.py writes as
-two plain text columns, each line reading "marker score
-name" with the marker coloured by vendor, a legend across
-the top, and a
-note saying which votes the numbers count.
+plain text columns, one per board (now one: Agent Code),
+each line reading "marker score name" with the marker
+coloured by vendor, a legend across the top, and a note
+saying which date the numbers run through.
 
 This module holds only the numbers and words: sizes, vendor
 colours, how wide and tall a column must be, and the cutoff
@@ -23,7 +23,7 @@ Usage:
     note = B.cutoff_note(boards)
 
 Created: 2026-09-12
-Last updated: 2026-09-14 (PPTX drawing removed)
+Last updated: 2026-12-10 (one board, Data through)
 """
 
 from layout import deck_layout as L
@@ -88,7 +88,7 @@ def header_height():
 
 # --------------------------------------------------------------
 def bench_top():
-    """Top of the two columns, clear of the header row."""
+    """Top of the columns, clear of the header row."""
     return HEADER_Y + header_height() + HEADER_GAP
 
 
@@ -170,7 +170,7 @@ def cutoff_note(boards):
     if not dates:
         return ""
     if len(dates) == 1:
-        return f"Votes counted through {pretty_date(dates[0])}"
+        return f"Data through {pretty_date(dates[0])}"
     return "  ".join(
         f"{b['label']}: {pretty_date(b.get('cutoff'))}"
         for b in boards if b.get("cutoff")

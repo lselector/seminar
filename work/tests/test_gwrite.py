@@ -80,6 +80,15 @@ def test_refresh_picture_follows_the_box():
 
 
 # --------------------------------------------------------------
+def test_refresh_topic_without_words_swaps_only_the_picture():
+    """No block: the picture changes, the box does not."""
+    deck = G.parse_deck(raw())
+    reqs = W.refresh_topic(deck, "t-aa-index", None, "https://x")
+    assert [list(r)[0] for r in reqs] == ["replaceImage"]
+    assert W.refresh_topic(deck, "t-aa-index", None, None) == []
+
+
+# --------------------------------------------------------------
 def test_refresh_picture_keeps_the_alt_text_mark():
     """replaceImage wipes alt text; the mark is written back."""
     deck = G.parse_deck(raw())

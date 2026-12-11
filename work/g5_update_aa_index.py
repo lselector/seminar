@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Step 5: refresh the Artificial Analysis Intelligence Index slide.
+Step 5: refresh the Artificial Analysis Intelligence Index
+slide.
 
 Screenshots the "Cost per Intelligence Index Task" chart on
 the Intelligence Index page (only the chart, not the whole
@@ -23,7 +24,9 @@ in the script's text box too:
      "bullets": ["Claude Fable 5 leads at 73", "..."]}
 
 The page link is kept as the last bullet. The box and its
-picture stay as they are once you fill the box.
+picture stay as they are once you fill the box. A hand-made
+slide has no such box, so there the bullets are not
+written and the log says so.
 
 Usage:
     python3 g5_update_aa_index.py                 chart, date
@@ -31,11 +34,10 @@ Usage:
     python3 g5_update_aa_index.py --json aa.json  words too
 
 Created: 2026-09-14
-Last updated: 2026-09-14
+Last updated: 2026-12-11
 """
 
 import datetime as dt
-import re
 from dataclasses import dataclass
 
 from gslides import deck as G
@@ -54,9 +56,6 @@ CHART = "Cost per Intelligence Index Task"
 CHART_MARK = "auto: aa-index-chart"
 BOX = T.shape_id(T.TOPIC_AA, T.BOX)
 PICTURE = T.shape_id(T.TOPIC_AA, T.PICTURE)
-DATE = re.compile(
-    r"^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
-    r"[a-z]*\.? \d{1,2}(, \d{4})?$", re.IGNORECASE)
 
 
 @dataclass
@@ -84,27 +83,33 @@ def find_picture(page):
 
 
 # --------------------------------------------------------------
-def find_date(page):
-    """A box whose whole text is a date, or None."""
-    for shape in page.text_shapes():
-        if DATE.match(shape.text.strip()):
-            return shape
-    return None
-
-
-# --------------------------------------------------------------
 def locate(deck):
     """The slide, its picture and date box, and what to allow."""
     page = find_page(deck)
     if not page:
         return None
     target = Target(page=page, picture=find_picture(page),
-                    date=find_date(page))
+                    date=W.date_box(page, whole=True))
     mine = [target.picture] + \
         ([target.date.id] if target.date else [])
     target.allow = tuple(i for i in mine
                          if i and not T.owned(i))
     return target
+
+
+# --------------------------------------------------------------
+def usable_block(deck, block):
+    """The bullets, if the slide has the script's text box.
+
+    A hand-made slide (the one every copied deck has) has
+    no such box, and the author's own boxes are never
+    rewritten, so the bullets are dropped, out loud.
+    """
+    if block and not deck.shape(BOX):
+        log(f"{LABEL}: bullets not written: this slide has "
+            f"no script text box ({BOX})")
+        return None
+    return block
 
 
 # --------------------------------------------------------------
@@ -143,7 +148,8 @@ def main():
     """Refresh the Intelligence Index slide of one deck."""
     step = start("Update the Intelligence Index slide")
     url = settings()["aa_index_url"]
-    found = locate(G.read_deck(step.slides, step.deck_id))
+    deck = G.read_deck(step.slides, step.deck_id)
+    found = locate(deck)
     if not found:
         log(f"{LABEL}: no Intelligence Index slide in the talk")
         return
@@ -152,8 +158,8 @@ def main():
             f"'{CHART_MARK}'; pictures left alone")
     block = None
     if step.args.json:
-        block = block_from(load_json(step.args.json),
-                           HEADLINE, url)
+        block = usable_block(deck, block_from(
+            load_json(step.args.json), HEADLINE, url))
     specs = {found.picture: {"shot": url, "element": CHART}} \
         if found.picture else {}
     sent = with_pictures(step, specs,

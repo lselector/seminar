@@ -14,6 +14,13 @@ in a given width:height shape (a YouTube channel tab).
 page_text reads a page's visible text the same way, and
 page_html its full HTML.
 
+Every page session has a hard limit of SESSION_LIMIT
+seconds. A page that keeps Chrome busy (TrueUp did) can
+leave a command unanswered forever while its events keep
+the socket alive, so each reply is awaited only until that
+deadline; then the step gives up and the old picture or
+numbers stay.
+
 Usage:
     from sources.element_shot import shoot_element
     path = shoot_element(
@@ -22,7 +29,7 @@ Usage:
         "Cost per Intelligence Index Task", "/tmp/chart.png")
 
 Created: 2026-09-14
-Last updated: 2026-10-14
+Last updated: 2026-12-11 (20 s session limit)
 """
 
 import base64
@@ -47,8 +54,10 @@ REGION_WIDTH = 1280
 SCALE = 2
 MIN_HEIGHT = 300
 PAD = 12
-LOAD_TIMEOUT = 60
 SETTLE = 4
+# The most one page session may take, connect to capture.
+# TrueUp, Cloudflare check included, takes about 8 s.
+SESSION_LIMIT = 20
 ERRORS = (OSError, RuntimeError, KeyError, TypeError,
           websocket.WebSocketException)
 
@@ -89,10 +98,25 @@ class Cdp:
     """A minimal DevTools protocol client for one tab."""
 
     # --------------------------------------
-    def __init__(self, ws):
+    def __init__(self, ws, limit=SESSION_LIMIT):
         """Wrap an open websocket to a page target."""
         self.ws = ws
         self.last = 0
+        self.deadline = time.time() + limit
+
+    # --------------------------------------
+    def receive(self, method):
+        """The next message; RuntimeError past the deadline."""
+        late = RuntimeError(f"{method}: no answer within "
+                            f"{SESSION_LIMIT} s")
+        left = self.deadline - time.time()
+        if left <= 0:
+            raise late
+        self.ws.settimeout(left)
+        try:
+            return json.loads(self.ws.recv())
+        except websocket.WebSocketTimeoutException:
+            raise late from None
 
     # --------------------------------------
     def call(self, method, **params):
@@ -102,7 +126,7 @@ class Cdp:
                                  "method": method,
                                  "params": params}))
         while True:
-            reply = json.loads(self.ws.recv())
+            reply = self.receive(method)
             if reply.get("id") != self.last:
                 continue
             if "error" in reply:
@@ -171,7 +195,8 @@ def connect(port):
                 tabs = json.load(reply)
             page = next(t for t in tabs if t["type"] == "page")
             return Cdp(websocket.create_connection(
-                page["webSocketDebuggerUrl"], timeout=60))
+                page["webSocketDebuggerUrl"],
+                timeout=SESSION_LIMIT))
         except (OSError, StopIteration):
             time.sleep(0.3)
     raise RuntimeError("Chrome did not start")
@@ -190,12 +215,11 @@ def open_page(cdp, url, width=WIDTH, height=HEIGHT):
 # --------------------------------------------------------------
 def wait_for(cdp, expression, what):
     """Poll a JavaScript expression until it is truthy."""
-    deadline = time.time() + LOAD_TIMEOUT
     while True:
         value = cdp.js(expression)
         if value:
             return value
-        if time.time() > deadline:
+        if time.time() > cdp.deadline:
             raise RuntimeError(f"{what} not found")
         time.sleep(1)
 

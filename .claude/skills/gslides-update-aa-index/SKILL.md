@@ -41,10 +41,26 @@ without that mark are never replaced.
 |---|---|
 | `no Intelligence Index slide in the talk` | The title was changed or the slide was parked |
 | `no picture has the alt text 'auto: aa-index-chart'` | Tell the author to add that mark to the chart picture (right-click, Alt text, Description) |
+| `bullets not written: this slide has no script text box` | The slide is the author's; give the bullets to the user to paste |
+| `the slide changed. Nothing done.` | The author moved or retitled the slide during the run. Run again |
+| `nothing to change` | Chart and date were already current |
+| `updated (N requests)` | Chart and date replaced |
 
 ## With new bullets
 
-Read that page (WebFetch). Write two to four factual
+Bullets can be written only into the script's own text box,
+which exists only on a slide the script drew (`s-aa-index`,
+in a deck made with no earlier deck to copy). Every copied
+deck has the author's page instead. Check first:
+
+```bash
+python3 g9_deck_text.py --out /tmp/deck-text.md
+```
+
+If the Intelligence Index slide there holds only the
+author's notes box (title, link, date), do not run with
+`--json`. Write the bullets anyway and give them to the user
+as text to paste. Otherwise, read that page (WebFetch). Write two to four factual
 bullets: the index version, the top models and their
 scores, anything that changed this week. Keep the numbers.
 Follow the `humanize` skill.
@@ -66,7 +82,8 @@ headline stays "Artificial Analysis Intelligence Index"
 unless the JSON has a `headline`.
 
 Bullets go only into the script's own text box. On a
-hand-made slide they are not written.
+hand-made slide they are not written, and the log says
+`bullets not written`.
 
 If the log says `left alone (filled by you)`, the author
 has accepted this slide. Tell them rather than forcing it.

@@ -193,7 +193,7 @@ of letters, digits, `_` and `-`; `gslides/ids.py` enforces it.
 | # | Slide id | Content at creation | Kept current by |
 |---|---|---|---|
 | 1 | `s-toc` | title, contents placeholder, epigraph placeholder | g3 |
-| 2 | `s-bench` | legend, cutoff note, two columns | g4 |
+| 2 | `s-bench` | legend, cutoff note, board column | g4 |
 | 3 | `s-aa-index` | text box, picture | g5 |
 | 4 | `s-news-1` | "AI News", one placeholder box | g2 |
 | 5 | `s-youtube` | promo text, channel picture | g6 |
@@ -260,7 +260,7 @@ docstring on every module, function and class.
 |---|---|---|---|---|
 | `gslides-add-news` | `ai-news-digest` over the author's newsletters; web pages it cites | the deck itself and the topic ledger (`g2_add_news.py --list`) | `g1`, `g2`, `g3` | whether a topic is in the talk: the author fills or parks it |
 | `gslides-update-toc` | the current slides | none | `g3` | the epigraph once written |
-| `gslides-update-benchmarks` | LM Arena via `sources/leaderboard.py` | none | `g4` | overriding a filled column |
+| `gslides-update-benchmarks` | Arena Agent Code via `sources/leaderboard.py` | none | `g4` | overriding a filled column |
 | `gslides-update-aa-index` | the Artificial Analysis page | none | `g5` | overriding a filled box |
 | `gslides-update-youtube` | the channel page | none | `g6` | wording beyond the counts line |
 | `gslides-update-layoffs` | layoffs.fyi, TrueUp | none | `g7` | overriding a filled topic |
@@ -349,18 +349,35 @@ blue, and contents dots blue. Decks written before
 ## The pages that are not news
 
 **Benchmarks: parsed data, not a screenshot.**
-`sources/leaderboard.py` writes the top 25 of the Arena English and
-Coding boards to `data/leaderboard.json`, with each
-model's score, vendor and the board's vote cutoff. The page
-is two text columns, `marker score name`, vendor-coloured,
-at 9 pt, centred, with a legend and a "Votes counted through"
+`sources/leaderboard.py` writes the top 25 of the Arena
+Agent Code board (its Coding Index) to
+`data/leaderboard.json`, with each model's score, median
+cost per task (USD, P50), vendor and the board's data
+cutoff. `g4` adds Cost and two bar columns to the table
+when it lacks them; the script's fallback column page shows
+no cost. The bars, as on the Arena page, are block
+characters (eighths at the end) in their own columns, so
+they move with the table; shapes laid over the rows were
+rejected because a table's real row heights depend on its
+text and cannot be read back exactly. A full bar is as many
+blocks as fit the bar column's current width at 4 pt, the
+bar size, and never more than 20 (a block is
+budgeted at 0.78 em, a tenth over its 0.71 em on a
+thumbnail, since the editor draws it wider and 16 blocks
+wrapped in a 1.33 inch column; 0.1 inch stays free), so
+a bar never wraps and grows its row; widen a bar column by
+hand and the next run draws longer bars. A model the name rules miss
+counts as open source when its licence is not Proprietary.
+Until Dec 2026 it read two boards, English and Coding. The
+page is text columns, `marker score name`, vendor-coloured,
+at 9 pt, centred, with a legend and a "Data through"
 note. Text beats a picture of numbers: crisp on a projector,
 searchable, nothing to crop. It is plain paragraphs, not a
 table, because an earlier PPTX table could not be made short
 enough. `g4` rebuilds only when the cutoff changes.
 
 That column page is now only the fallback. The author's own
-page 2 uses two real tables (26 rows of 10.5 pt, 8 pt
+page 2 uses one real table (26 rows of 10.5 pt, 8 pt
 Calibri, red 0.75 pt borders) plus a legend, an Elo note and
 a list of model sizes. The Slides API cannot draw that table:
 it has no cell padding setting, so API-made rows are too tall
@@ -374,8 +391,9 @@ and layoffs pages (by id or title, `deck.titled_page`),
 draws the other pages around them and moves them to places
 2, 3, 5 and 7. Those pages are the author's too; their charts are
 found only by alt text marks, which travel with the copy,
-and on the YouTube page only the counts line is rewritten. `g4` fills those tables in place, as it
-always did for a hand-made page. Rejected: redrawing the
+and on the YouTube page only the counts line is rewritten. `g4` fills the table in place, as it
+always did for a hand-made page, and deletes a second
+board table left from the two-board design with its caption. Rejected: redrawing the
 tables through the API (no cell padding control, so rows
 come out too tall), and a
 separate template file (a second thing to keep in step with
