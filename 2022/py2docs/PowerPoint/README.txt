@@ -1,3 +1,0 @@
-
-creating PowerPoint from python
-
